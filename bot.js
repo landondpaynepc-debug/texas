@@ -25,17 +25,15 @@ function panelPayload() {
   return {
     flags: 32768,
     files: [
-      { attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' },
-      { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }
+      { attachment: path.join(__dirname, 'assets/support-top-v2.png'), name: 'support-top-v2.png' }
     ],
     components: [{
       type: 17,
       components: [
-        { type: 12, items: [{ media: { url: 'attachment://support-top.png' } }] },
+        { type: 12, items: [{ media: { url: 'attachment://support-top-v2.png' } }] },
         { type: 14, divider: true, spacing: 1 },
         { type: 10, content: '**TXRP Support**\nNeed help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.' },
         { type: 14, divider: true, spacing: 1 },
-        { type: 12, items: [{ media: { url: 'attachment://support-bottom.png' } }] },
         { type: 1, components: [{ type: 2, style: 1, custom_id: 'support_open', label: 'Open support ticket' }] }
       ]
     }]
@@ -54,6 +52,7 @@ function isCurrentPanel(message) {
     const data = typeof component.toJSON === 'function' ? component.toJSON() : component;
     return data.type === 17 && data.accent_color == null &&
       data.components?.filter(child => child.type === 14).length === 2 &&
+      data.components?.filter(child => child.type === 12).length === 1 &&
       data.components?.some(child => child.type === 10 && child.content?.includes('**TXRP Support**'));
   });
 }
@@ -152,7 +151,7 @@ bot.on(Events.InteractionCreate, async i => {
       await i.reply('This ticket is closed. Staff can reopen it from archived threads.');
       await i.channel.setArchived(true);
     }
-  } catch (e) { console.error('Interaction failed:', e); if (i.deferred || i.replied) await i.followUp({ content: 'Something went wrong. Please contact staff.', ephemeral: true }).catch(() => {}); else await i.reply({ content: 'Something went wrong. Please contact staff.', ephemeral: true }).catch(() => {}); }
+  } catch (e) { console.error('Interaction failed:', e.code || e.message); if (i.deferred || i.replied) await i.followUp({ content: 'Something went wrong. Please contact staff.', ephemeral: true }).catch(() => {}); else await i.reply({ content: 'Something went wrong. Please contact staff.', ephemeral: true }).catch(() => {}); }
 });
 
 const aiUnavailableThreads = new Set();
