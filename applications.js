@@ -2,7 +2,7 @@ const path = require('node:path');
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const GUILD = '1581987356980945008', REVIEW = '1582015211215523930', RESULTS = '1582000482799456307', REVIEW_ROLE = '1582324615479296131';
 const types = {
-  bar: { title: 'Bar Exam', role: '1581993049503047791', description: 'Apply to take the bar exam.', questions: ['What is your in-game name?', 'Why do you want to take the bar exam?', 'What experience do you have with law?', 'How would you handle a conflict of interest?', 'How would you prepare for a client case?'] },
+  bar: { title: 'Inspector Position', role: '1581993049503047791', description: 'Apply to inspect buildings and businesses.', questions: ['What is your in-game name?', 'Why do you want to become an inspector?', 'What inspection experience do you have?', 'How would you inspect a building safely?', 'How would you report a violation?'] },
   employee: { title: 'Employee License', role: '1581994749932609607', description: 'Apply for an employee license.', questions: ['What is your in-game name?', 'Why do you want an employee license?', 'What work experience do you have?', 'How would you handle a difficult customer?', 'How would you follow workplace rules?'] },
   professional: { title: 'Professional Services License', role: '1581994861752750200', description: 'Apply for a professional services license.', questions: ['What is your in-game name?', 'Which services do you want to provide?', 'What relevant experience do you have?', 'How will you protect client information?', 'How will you handle a client complaint?'] }
 };
@@ -23,8 +23,28 @@ function panelPayload(id) {
   }
   return { flags: 32768, nonce: id, enforceNonce: true, files: [{ attachment: path.join(__dirname, 'assets/apply-banner.png'), name: 'apply-banner.png' }], components: [{ type: 17, components: children }], allowedMentions: safe };
 }
-function form(key) {
-  const modal = new ModalBuilder().setCustomId('application_form:' + key).setTitle(types[key].title + ' Application');
+
+function containsApplicationButton(components) {
+  return Array.from(components || []).some(component => {
+    const data = typeof component.toJSON === 'function' ? component.toJSON() : component;
+    return String(data.custom_id || data.customId || '').startsWith('application_open:') ||
+      containsApplicationButton(data.components) ||
+      (data.accessory && containsApplicationButton([data.accessory]));
+  });
+}
+async function refreshPanel(channel, commandId) {
+  const messages = await channel.messages.fetch({ limit: 100 });
+  const existing = messages.find(message => message.author.id === channel.client.user.id && containsApplicationButton(message.components));
+  if (existing) {
+    const { nonce, enforceNonce, ...payload } = panelPayload(commandId);
+    await existing.edit({ ...payload, attachments: [] });
+    return;
+  }
+  if (commandId) await channel.send(panelPayload(commandId));
+}
+
+function form(key, userId) {
+  const modal = new ModalBuilder().setCustomId('application_form:' + key + ':' + userId).setTitle(types[key].title + ' Application');
   types[key].questions.forEach((question, n) => modal.addComponents(row(new TextInputBuilder().setCustomId('answer_' + n).setLabel(question).setStyle(n === 0 ? TextInputStyle.Short : TextInputStyle.Paragraph).setRequired(true).setMaxLength(n === 0 ? 100 : 700))));
   return modal;
 }
@@ -38,28 +58,37 @@ function install(bot) {
         await i.deferReply({ ephemeral: true });
         try {
           const questions = types[key].questions.map((q, n) => (n + 1) + '. ' + q).join('\n');
-          await i.user.send({ embeds: [new EmbedBuilder().setTitle(types[key].title + ' Application').setDescription('Answer these questions in the form below:\n\n' + questions + '\n\nDo not share passwords or sensitive personal information.')], components: [row(button('application_begin:' + key, 'Open application form'))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
+          await i.user.send({ embeds: [new EmbedBuilder().setTitle(types[key].title + ' Application').setDescription('Answer these questions in the form below:\n\n' + questions + '\n\nDo not share passwords or sensitive personal information.')], components: [row(button('application_begin:' + key + ':' + i.user.id, 'Open application form'))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
           await i.editReply('I sent the application to your DMs. Open the form there to answer the questions.');
         } catch (error) {
           console.error('Application DM failed:', error.code || error.message);
-          await i.editReply('I could not send you a DM. Please enable server DMs and try again.');
+          await i.editReply({ content: 'I could not send you a DM. You can open your private application form here instead.', components: [row(button('application_begin:' + key + ':' + i.user.id, 'Open private application form'))] });
         }
         return;
       }
       if (i.isButton() && i.customId.startsWith('application_begin:')) {
-        const key = i.customId.split(':')[1];
-        if (i.inGuild() || !types[key]) return;
-        await i.showModal(form(key)); return;
+        const [, key, applicantId] = i.customId.split(':');
+        if (!types[key] || (i.inGuild() && i.guildId !== GUILD)) return;
+        if (applicantId && applicantId !== i.user.id) return i.reply({ content: 'This application form belongs to another member.', ephemeral: true });
+        if (i.inGuild() && !applicantId) return;
+        await i.showModal(form(key, i.user.id)); return;
       }
       if (i.isModalSubmit() && i.customId.startsWith('application_form:')) {
-        const key = i.customId.split(':')[1];
-        if (i.inGuild() || !types[key]) return;
-        await i.deferReply();
+        const [, key, applicantId] = i.customId.split(':');
+        if (!types[key] || (i.inGuild() && i.guildId !== GUILD) || (applicantId && applicantId !== i.user.id)) return;
+        if (i.inGuild() && !applicantId) return;
+        await i.deferReply(i.inGuild() ? { ephemeral: true } : {});
         const answers = types[key].questions.map((question, n) => ({ name: question, value: i.fields.getTextInputValue('answer_' + n).trim() || 'No answer' }));
-        const channel = await bot.channels.fetch(REVIEW);
-        if (!channel?.isTextBased() || !channel.isSendable()) throw new Error('Review channel unavailable');
+        const guild = await bot.guilds.fetch(GUILD);
+        const channel = await guild.channels.fetch(REVIEW).catch(error => { console.error('Application review channel lookup failed:', error.code || error.message); return null; });
+        if (!channel?.isTextBased() || !channel.isSendable()) return await i.editReply('I could not access the application review channel. Please tell staff; your application was not submitted.');
         const embed = new EmbedBuilder().setTitle(types[key].title + ' Application').setDescription('Applicant: <@' + i.user.id + '> (' + i.user.id + ')\nStatus: **Pending review**').addFields(answers).setTimestamp().setFooter({ text: 'application:' + key + ':' + i.user.id + ':pending' });
-        await channel.send({ embeds: [embed], components: [row(button('application_decide:accept:' + key + ':' + i.user.id, 'Accept'), button('application_decide:deny:' + key + ':' + i.user.id, 'Deny'))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
+        try {
+          await channel.send({ embeds: [embed], components: [row(button('application_decide:accept:' + key + ':' + i.user.id, 'Accept'), button('application_decide:deny:' + key + ':' + i.user.id, 'Deny'))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
+        } catch (error) {
+          console.error('Application review channel send failed:', error.code || error.message);
+          return await i.editReply('I could not post your application for review. Please tell staff; your application was not submitted.');
+        }
         await i.editReply('Your application has been submitted for staff review.'); return;
       }
       if (i.isButton() && i.customId.startsWith('application_decide:')) {
@@ -110,4 +139,4 @@ function install(bot) {
     }
   });
 }
-module.exports = { install, panelPayload };
+module.exports = { install, panelPayload, refreshPanel };

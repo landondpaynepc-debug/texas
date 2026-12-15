@@ -103,6 +103,7 @@ bot.once(Events.ClientReady, c => {
   console.log('Logged in as ' + c.user.tag);
   if (process.env.PORT) healthServer = http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(Number(process.env.PORT), '0.0.0.0');
   bot.channels.fetch(SUPPORT).then(channel => ensureSupportPanel(channel)).catch(error => console.error('Support panel check failed:', error));
+  bot.channels.fetch('1582000183431008346').then(channel => applicationSystem.refreshPanel(channel)).catch(error => console.error('Application panel refresh failed:', error.code || error.message));
   c.guilds.fetch(GUILD).then(guild => guild.commands.create(new SlashCommandBuilder().setName('activate').setDescription('Announce that a business is active.').toJSON())).then(() => console.log('Registered /activate')).catch(error => console.error('Could not register /activate:', error.code || error.message));
 });
 bot.on(Events.GuildMemberAdd, async member => {
@@ -266,7 +267,7 @@ bot.on(Events.MessageCreate, async message => {
     if (command === 'support') {
       await ensureSupportPanel(message.channel, message.id);
     } else if (command === 'application') {
-      await message.channel.send(applicationSystem.panelPayload(message.id));
+      await applicationSystem.refreshPanel(message.channel, message.id);
     } else {
       await message.channel.send({ content: sayText, allowedMentions: safe, nonce: message.id, enforceNonce: true });
     }
