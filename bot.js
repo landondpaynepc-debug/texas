@@ -113,6 +113,10 @@ bot.on(Events.GuildMemberAdd, async member => {
   } catch (e) { console.error('Welcome failed:', e); }
 });
 
+const activationStep = (promise, label) => {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label + ' timed out')), 12000); })]).finally(() => clearTimeout(timer));
+};
 bot.on(Events.InteractionCreate, async i => {
   if (i.guildId !== GUILD) return;
   try {
@@ -125,14 +129,17 @@ bot.on(Events.InteractionCreate, async i => {
     }
     if (i.isModalSubmit() && i.customId === 'activation_form') {
       await i.deferReply({ ephemeral: true });
+      console.log('Activation: form received');
       const name = i.fields.getTextInputValue('business_name').trim();
       const link = i.fields.getTextInputValue('voice_link').trim();
       const match = link.match(/^https:\/\/(?:www\.)?discord\.com\/channels\/(\d+)\/(\d+)\/?$/i);
       if (!name) return i.editReply('Please enter a business name and try /activate again.');
       if (!match || match[1] !== GUILD) return i.editReply('Please use a voice channel link from this server and try /activate again.');
-      const voice = await i.guild.channels.fetch(match[2]).catch(() => null);
+      const voice = await activationStep(i.guild.channels.fetch(match[2]), 'Voice channel lookup');
+      console.log('Activation: voice channel checked');
       if (!voice || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(voice.type)) return i.editReply('That link does not point to a voice channel in this server. Please try /activate again.');
-      const channel = await i.guild.channels.fetch(ACTIVATIONS);
+      const channel = await activationStep(i.guild.channels.fetch(ACTIVATIONS), 'Activation channel lookup');
+      console.log('Activation: destination checked');
       if (!channel?.isTextBased() || !channel.isSendable()) return i.editReply('I cannot post in the activation channel. Please contact staff.');
       const embed = new EmbedBuilder().setTitle('Business Activation').setDescription('A business is now active.').addFields(
         { name: 'Business name', value: name },
@@ -140,7 +147,8 @@ bot.on(Events.InteractionCreate, async i => {
         { name: 'Voice chat', value: '[Join voice chat](' + link + ')' },
         { name: 'Activated', value: '<t:' + Math.floor(Date.now() / 1000) + ':F>' }
       );
-      await channel.send({ embeds: [embed], components: [row(button('activation_end:' + i.user.id, 'Deactivate', ButtonStyle.Secondary))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
+      await activationStep(channel.send({ embeds: [embed], components: [row(button('activation_end:' + i.user.id, 'Deactivate', ButtonStyle.Secondary))], allowedMentions: safe, nonce: i.id, enforceNonce: true }), 'Posting activation');
+      console.log('Activation: announcement posted');
       await i.editReply('Your business activation has been posted.');
       return;
     }
@@ -162,7 +170,8 @@ bot.on(Events.InteractionCreate, async i => {
   } catch (error) {
     console.error('Activation failed:', error.code || error.message);
     const content = 'I could not complete that activation. Please check my permissions and try again.';
-    if (i.deferred || i.replied) await i.followUp({ content, ephemeral: true }).catch(() => {});
+    if (i.deferred && !i.replied) await i.editReply(content).catch(() => {});
+    else if (i.replied) await i.followUp({ content, ephemeral: true }).catch(() => {});
     else await i.reply({ content, ephemeral: true }).catch(() => {});
   }
 });
