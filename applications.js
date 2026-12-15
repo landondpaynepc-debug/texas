@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const GUILD = '1581987356980945008', REVIEW = '1582015211215523930', RESULTS = '1582000482799456307', REVIEW_ROLE = '1582324615479296131';
+const GUILD = '1581987356980945008', REVIEW = '1582330516592533554', RESULTS = '1582000482799456307', REVIEW_ROLE = '1582324615479296131';
 const types = {
   bar: { title: 'Inspector Position', role: '1581993049503047791', description: 'Apply to inspect buildings and businesses.', questions: ['What is your in-game name?', 'Why do you want to become an inspector?', 'What inspection experience do you have?', 'How would you inspect a building safely?', 'How would you report a violation?'] },
   employee: { title: 'Employee License', role: '1581994749932609607', description: 'Apply for an employee license.', questions: ['What is your in-game name?', 'Why do you want an employee license?', 'What work experience do you have?', 'How would you handle a difficult customer?', 'How would you follow workplace rules?'] },
@@ -50,6 +50,14 @@ function form(key, userId) {
 }
 function canReview(i) { return i.inGuild() && i.guildId === GUILD && i.member?.roles?.cache?.has(REVIEW_ROLE); }
 function install(bot) {
+  bot.once('clientReady', async () => {
+    try {
+      const guild = await bot.guilds.fetch(GUILD);
+      const channel = await guild.channels.fetch(REVIEW);
+      if (!channel?.isTextBased() || !channel.isSendable()) throw new Error('Review channel is not sendable');
+      console.log('Application review channel found');
+    } catch (error) { console.error('Application review channel check failed:', error.code || error.message); }
+  });
   bot.on('interactionCreate', async i => {
     try {
       if (i.isButton() && i.customId.startsWith('application_open:')) {
