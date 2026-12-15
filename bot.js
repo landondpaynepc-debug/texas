@@ -3,6 +3,7 @@ const { Client, GatewayIntentBits, Partials, Events, EmbedBuilder, ActionRowBuil
 const path = require('node:path');
 const http = require('node:http');
 
+const COMMAND_PREFIX = '$';
 const GUILD = '1581987356980945008';
 const WELCOME = '1582002701137481848';
 const SUPPORT = '1582002417589948447';
@@ -199,7 +200,11 @@ bot.on(Events.MessageCreate, async message => {
 });
 
 bot.on(Events.MessageCreate, async message => {
-  if (message.author.bot || message.guildId !== GUILD || message.content.trim().toLowerCase() !== '$support') return;
+  if (message.author.bot || message.guildId !== GUILD) return;
+  const text = message.content.trim();
+  if (!text.startsWith(COMMAND_PREFIX)) return;
+  const command = text.slice(COMMAND_PREFIX.length).trim().toLowerCase();
+  if (command !== 'support') return;
   if (!(message.member?.roles.cache.has(staffRole) || message.member?.permissions.has(PermissionFlagsBits.ManageThreads) || message.member?.permissions.has(PermissionFlagsBits.ManageGuild))) {
     return message.reply({ content: 'Only support staff can post the panel.', allowedMentions: safe });
   }
