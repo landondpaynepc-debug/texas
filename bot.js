@@ -20,9 +20,91 @@ const button = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder()
 const ticket = c => c?.parentId === SUPPORT && c.type === ChannelType.PrivateThread && /^(?:ticket|claimed)-\d+$/.test(c.name);
 const owner = c => c.name.match(/^(?:ticket|claimed)-(\d+)$/)?.[1];
 
+
+function panelPayload() {
+  return {
+    flags: 32768,
+    files: [
+      { attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' },
+      { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }
+    ],
+    components: [{
+      type: 17, accent_color: 0x2b6cb0,
+      components: [
+        { type: 12, items: [{ media: { url: 'attachment://support-top.png' } }] },
+        { type: 10, content: '**How can we assist you?**\nOpen a private ticket and tell us what kind of help you need. An AI assistant can help while you wait for staff.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**General Support**\nServer questions, technical issues, and help getting started.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**Management Support**\nStaff concerns and requests that need a manager.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**Ownership Support**\nRequests that need an owner’s attention.' },
+        { type: 12, items: [{ media: { url: 'attachment://support-bottom.png' } }] },
+        { type: 1, components: [{ type: 2, style: 1, custom_id: 'support_open', label: 'Open support ticket' }] }
+      ]
+    }]
+  };
+}
+
+function containsSupportButton(components) {
+  return Array.from(components || []).some(component =>
+    (component.customId || component.custom_id) === 'support_open' ||
+    containsSupportButton(component.components) ||
+    (component.accessory && containsSupportButton([component.accessory]))
+  );
+}
+
+function isCurrentPanel(message) {
+  return message.components.some(component =>
+    component.type === 17 &&
+    component.components?.some(child => child.type === 10 && child.content?.includes('How can we assist you?'))
+  );
+}
+
+async function findSupportPanels(channel) {
+  const panels = [];
+  let before;
+  for (let page = 0; page < 5; page++) {
+    const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+    for (const message of batch.values()) {
+      if (message.author.id === bot.user.id && containsSupportButton(message.components)) panels.push(message);
+    }
+    if (batch.size < 100) break;
+    before = [...batch.keys()].reduce((oldest, id) => BigInt(id) < BigInt(oldest) ? id : oldest);
+  }
+  return panels.sort((a, b) => a.id === b.id ? 0 : BigInt(a.id) > BigInt(b.id) ? -1 : 1);
+}
+
+async function reconcileSupportPanel(channel, nonce) {
+  const panels = await findSupportPanels(channel);
+  let current = panels.find(isCurrentPanel) || panels[0];
+  if (current && !isCurrentPanel(current)) {
+    try {
+      current = await current.edit({ ...panelPayload(), flags: (current.flags?.bitfield || 0) | 32768, content: null, embeds: [], attachments: [] });
+    } catch (error) {
+      console.warn('Could not edit old support panel; replacing it:', error);
+      current = await channel.send({ ...panelPayload(), nonce: nonce || 'txrp-panel-layout-v2', enforceNonce: true });
+    }
+  } else if (!current && nonce) {
+    current = await channel.send({ ...panelPayload(), nonce, enforceNonce: true });
+  }
+  if (!current) return;
+  for (const duplicate of panels) {
+    if (duplicate.id !== current.id) await duplicate.delete().catch(error => console.error('Could not remove duplicate support panel:', error));
+  }
+}
+
+let panelQueue = Promise.resolve();
+function ensureSupportPanel(channel, nonce) {
+  const job = panelQueue.catch(() => {}).then(() => reconcileSupportPanel(channel, nonce));
+  panelQueue = job;
+  return job;
+}
+
 bot.once(Events.ClientReady, c => {
   console.log('Logged in as ' + c.user.tag);
   if (process.env.PORT) http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(Number(process.env.PORT), '0.0.0.0');
+  bot.channels.fetch(SUPPORT).then(channel => ensureSupportPanel(channel)).catch(error => console.error('Support panel check failed:', error));
 });
 bot.on(Events.GuildMemberAdd, async member => {
   if (member.guild.id !== GUILD) return;
@@ -95,30 +177,17 @@ bot.on(Events.MessageCreate, async m => {
   finally { running.delete(m.channelId); }
 });
 
-bot.on(Events.MessageCreate, async i => {
-  if (i.author.bot || i.guildId !== GUILD || i.content.trim().toLowerCase() !== '$support') return;
-  if (!(i.member?.roles.cache.has(staffRole) || i.member?.permissions.has(PermissionFlagsBits.ManageThreads) || i.member?.permissions.has(PermissionFlagsBits.ManageGuild))) return i.reply({ content: 'Only support staff can post the panel.', allowedMentions: safe });
-  if (i.channelId !== SUPPORT) return i.reply({ content: 'Run this command in the support channel.', allowedMentions: safe });
+bot.on(Events.MessageCreate, async message => {
+  if (message.author.bot || message.guildId !== GUILD || message.content.trim().toLowerCase() !== '$support') return;
+  if (!(message.member?.roles.cache.has(staffRole) || message.member?.permissions.has(PermissionFlagsBits.ManageThreads) || message.member?.permissions.has(PermissionFlagsBits.ManageGuild))) {
+    return message.reply({ content: 'Only support staff can post the panel.', allowedMentions: safe });
+  }
+  if (message.channelId !== SUPPORT) return message.reply({ content: 'Run this command in the support channel.', allowedMentions: safe });
   try {
-    const recent = await i.channel.messages.fetch({ limit: 100 });
-    const containsButton = components => components.some(c => c.customId === 'support_open' || (c.components && containsButton(c.components)));
-    if (recent.some(m => m.author.id === bot.user.id && containsButton(m.components))) return;
-    await i.channel.send({
-      nonce: i.id, enforceNonce: true, flags: 32768,
-      files: [
-        { attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' },
-        { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }
-      ],
-      components: [{
-        type: 17, accent_color: 0x2b6cb0,
-        components: [
-          { type: 12, items: [{ media: { url: 'attachment://support-top.png' } }] },
-          { type: 10, content: '## TXRP Support\nNeed help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.' },
-          { type: 12, items: [{ media: { url: 'attachment://support-bottom.png' } }] },
-          { type: 1, components: [{ type: 2, style: 1, custom_id: 'support_open', label: 'Open support ticket' }] }
-        ]
-      }]
-    });
-  } catch (e) { console.error('Support panel failed:', e); }
+    await ensureSupportPanel(message.channel, message.id);
+  } catch (error) {
+    console.error('Support panel failed:', error);
+    await message.reply({ content: 'I could not update the support panel. Please check my channel permissions.', allowedMentions: safe }).catch(() => {});
+  }
 });
 bot.login(process.env.DISCORD_TOKEN);
