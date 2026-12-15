@@ -2,7 +2,7 @@ const path = require('node:path');
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const GUILD = '1581987356980945008', REVIEW = '1582330516592533554', RESULTS = '1582000482799456307', REVIEW_ROLE = '1582324615479296131';
 const types = {
-  bar: { title: 'Inspector Position', role: '1581993049503047791', description: 'Apply to inspect buildings and businesses.', questions: ['What is your in-game name?', 'Why do you want to become an inspector?', 'What inspection experience do you have?', 'How would you inspect a building safely?', 'How would you report a violation?'] },
+  bar: { title: 'Inspector Position', role: '1581993049503047791', description: 'Apply to inspect buildings and businesses.', questions: ["Can you walk me through how you would prepare for and conduct a routine inspection of a business you’ve never visited before?","Tell me about a time you discovered a serious violation or safety issue during an inspection. How did you handle it, and what was the outcome?","How do you balance being firm and enforcing regulations with maintaining a professional, fair relationship with business owners?","What steps do you take to stay current with changing regulations, codes, and industry standards that affect the businesses you inspect?","Describe a situation where a business owner strongly disagreed with your findings or recommendations. How did you handle the disagreement?"] },
   employee: { title: 'Employee License', role: '1581994749932609607', description: 'Apply for an employee license.', questions: ['What is your in-game name?', 'Why do you want an employee license?', 'What work experience do you have?', 'How would you handle a difficult customer?', 'How would you follow workplace rules?'] },
   professional: { title: 'Professional Services License', role: '1581994861752750200', description: 'Apply for a professional services license.', questions: ['What is your in-game name?', 'Which services do you want to provide?', 'What relevant experience do you have?', 'How will you protect client information?', 'How will you handle a client complaint?'] }
 };
@@ -45,7 +45,7 @@ async function refreshPanel(channel, commandId) {
 
 function form(key, userId) {
   const modal = new ModalBuilder().setCustomId('application_form:' + key + ':' + userId).setTitle(types[key].title + ' Application');
-  types[key].questions.forEach((question, n) => modal.addComponents(row(new TextInputBuilder().setCustomId('answer_' + n).setLabel(question).setStyle(n === 0 ? TextInputStyle.Short : TextInputStyle.Paragraph).setRequired(true).setMaxLength(n === 0 ? 100 : 700))));
+  types[key].questions.forEach((question, n) => modal.addComponents(row(new TextInputBuilder().setCustomId('answer_' + n).setLabel(key === 'bar' ? 'Question ' + (n + 1) : question).setStyle(n === 0 && key !== 'bar' ? TextInputStyle.Short : TextInputStyle.Paragraph).setRequired(true).setMaxLength(n === 0 && key !== 'bar' ? 100 : 700))));
   return modal;
 }
 function canReview(i) { return i.inGuild() && i.guildId === GUILD && i.member?.roles?.cache?.has(REVIEW_ROLE); }
@@ -70,7 +70,8 @@ function install(bot) {
           await i.editReply('I sent the application to your DMs. Open the form there to answer the questions.');
         } catch (error) {
           console.error('Application DM failed:', error.code || error.message);
-          await i.editReply({ content: 'I could not send you a DM. You can open your private application form here instead.', components: [row(button('application_begin:' + key + ':' + i.user.id, 'Open private application form'))] });
+          const questions = types[key].questions.map((q, n) => (n + 1) + '. ' + q).join('\n');
+          await i.editReply({ content: 'I could not send you a DM. Please answer these questions in the private form below:\n\n' + questions, components: [row(button('application_begin:' + key + ':' + i.user.id, 'Open private application form'))] });
         }
         return;
       }
