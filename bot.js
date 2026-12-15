@@ -99,7 +99,9 @@ bot.on(Events.MessageCreate, async i => {
   if (i.author.bot || i.guildId !== GUILD || i.content.trim().toLowerCase() !== '$support') return;
   if (!(i.member?.roles.cache.has(staffRole) || i.member?.permissions.has(PermissionFlagsBits.ManageThreads) || i.member?.permissions.has(PermissionFlagsBits.ManageGuild))) return i.reply({ content: 'Only support staff can post the panel.', allowedMentions: safe });
   if (i.channelId !== SUPPORT) return i.reply({ content: 'Run this command in the support channel.', allowedMentions: safe });
-  await i.channel.send({ files: [{ attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' }, { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }], embeds: [new EmbedBuilder().setImage('attachment://support-top.png'), new EmbedBuilder().setColor(0x2b6cb0).setTitle('TXRP Support').setDescription('Need help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.'), new EmbedBuilder().setImage('attachment://support-bottom.png')], components: [row(button('support_open', 'Open support ticket', ButtonStyle.Primary))] });
-  await i.reply({ content: 'Support panel posted.', allowedMentions: safe });
+  const recent = await i.channel.messages.fetch({ limit: 100 });
+  const existingPanel = recent.find(m => m.author.id === bot.user.id && m.components.some(r => r.components.some(c => c.customId === 'support_open')));
+  if (existingPanel) return;
+  await i.channel.send({ nonce: i.id, enforceNonce: true, files: [{ attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' }, { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }], embeds: [new EmbedBuilder().setImage('attachment://support-top.png'), new EmbedBuilder().setColor(0x2b6cb0).setTitle('TXRP Support').setDescription('Need help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.'), new EmbedBuilder().setImage('attachment://support-bottom.png')], components: [row(button('support_open', 'Open support ticket', ButtonStyle.Primary))] });
 });
 bot.login(process.env.DISCORD_TOKEN);
