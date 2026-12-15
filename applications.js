@@ -67,7 +67,7 @@ function install(bot) {
         try {
           const questions = types[key].questions.map((q, n) => (n + 1) + '. ' + q).join('\n');
           await i.user.send({ embeds: [new EmbedBuilder().setTitle(types[key].title + ' Application').setDescription('Answer these questions in the form below:\n\n' + questions + '\n\nDo not share passwords or sensitive personal information.')], components: [row(button('application_begin:' + key + ':' + i.user.id, 'Open application form'))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
-          await i.editReply('I sent the application to your DMs. Open the form there to answer the questions.');
+          await i.editReply('Application sent to your DMs! Open the form there to answer the questions.');
         } catch (error) {
           console.error('Application DM failed:', error.code || error.message);
           const questions = types[key].questions.map((q, n) => (n + 1) + '. ' + q).join('\n');
@@ -98,7 +98,7 @@ function install(bot) {
           console.error('Application review channel send failed:', error.code || error.message);
           return await i.editReply('I could not post your application for review. Please tell staff; your application was not submitted.');
         }
-        await i.editReply('Your application has been submitted for staff review.'); return;
+        await i.editReply('Application sent for review! Staff will review your answers.'); return;
       }
       if (i.isButton() && i.customId.startsWith('application_decide:')) {
         if (!canReview(i) || i.channelId !== REVIEW) return i.reply({ content: 'Only the application reviewer role can review applications.', ephemeral: true });
@@ -133,10 +133,26 @@ function install(bot) {
           const status = action === 'accept' ? 'Passed' : 'Denied';
           const file = action === 'accept' ? 'passed-banner.png' : 'failed-banner.png';
           const embed = new EmbedBuilder().setTitle(types[key].title + ' — ' + status).setDescription(note).setImage('attachment://' + file).setFooter({ text: 'TXRP | Business Association' }).setTimestamp();
-          await results.send({ content: '<@' + userId + '>', embeds: [embed], files: [{ attachment: path.join(__dirname, 'assets', file), name: file }], allowedMentions: { users: [userId] }, nonce: 'r' + reviewId, enforceNonce: true });
+          try {
+            await results.send({ content: '<@' + userId + '>', embeds: [embed], files: [{ attachment: path.join(__dirname, 'assets', file), name: file }], allowedMentions: { users: [userId] }, nonce: 'r' + reviewId, enforceNonce: true });
+          } catch (error) {
+            console.error('Application result posting failed:', error.code || error.message);
+            return await i.editReply(action === 'accept' ? 'The role was assigned, but I could not post the acceptance result. The application remains pending; check my access to the results channel and try again.' : 'I could not post the denial result. The application remains pending; check my access to the results channel and try again.');
+          }
           const updated = EmbedBuilder.from(original.embeds[0]).setDescription('Applicant: <@' + userId + '> (' + userId + ')\nStatus: **' + status + '**\nReviewed by: <@' + i.user.id + '>').setFooter({ text: 'application:' + key + ':' + userId + ':' + action });
-          await original.edit({ embeds: [updated], components: [row(button('application_closed:' + reviewId, status).setDisabled(true))], allowedMentions: safe });
-          await i.editReply('The application was ' + (action === 'accept' ? 'accepted' : 'denied') + ' and the result was posted.');
+          try {
+            await original.edit({ embeds: [updated], components: [row(button('application_closed:' + reviewId, status).setDisabled(true))], allowedMentions: safe });
+          } catch (error) {
+            console.error('Application review status update failed:', error.code || error.message);
+            return await i.editReply('The ' + (action === 'accept' ? 'acceptance' : 'denial') + ' was posted, but I could not update the review message. Please check the results channel before retrying.');
+          }
+          let dmDelivered = false;
+          try {
+            const applicant = await bot.users.fetch(userId);
+            await applicant.send({ content: 'Your ' + types[key].title + ' application was **' + (action === 'accept' ? 'accepted' : 'denied') + '**.\n\n' + note, allowedMentions: safe, nonce: 'd' + reviewId, enforceNonce: true });
+            dmDelivered = true;
+          } catch (error) { console.error('Application decision DM failed:', error.code || error.message); }
+          await i.editReply('Application ' + (action === 'accept' ? 'accepted' : 'denied') + '. The result was posted' + (dmDelivered ? ' and the applicant was notified by DM.' : '; I could not DM the applicant.'));
         } finally { locks.delete(reviewId); }
       }
     } catch (error) {
