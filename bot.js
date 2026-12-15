@@ -1,6 +1,8 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits, Partials, Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, PermissionFlagsBits } = require('discord.js');
 const OpenAI = require('openai');
+const path = require('node:path');
+const http = require('node:http');
 
 const GUILD = '1581987356980945008';
 const WELCOME = '1582002701137481848';
@@ -18,7 +20,10 @@ const button = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder()
 const ticket = c => c?.parentId === SUPPORT && c.type === ChannelType.PrivateThread && /^(?:ticket|claimed)-\d+$/.test(c.name);
 const owner = c => c.name.match(/^(?:ticket|claimed)-(\d+)$/)?.[1];
 
-bot.once(Events.ClientReady, c => console.log('Logged in as ' + c.user.tag));
+bot.once(Events.ClientReady, c => {
+  console.log('Logged in as ' + c.user.tag);
+  if (process.env.PORT) http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(Number(process.env.PORT), '0.0.0.0');
+});
 bot.on(Events.GuildMemberAdd, async member => {
   if (member.guild.id !== GUILD) return;
   try {
@@ -94,7 +99,7 @@ bot.on(Events.InteractionCreate, async i => {
   if (!i.isChatInputCommand() || i.commandName !== 'support-panel' || i.guildId !== GUILD) return;
   if (!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({ content: 'Manage Server permission is required.', ephemeral: true });
   if (i.channelId !== SUPPORT) return i.reply({ content: 'Run this command in the support channel.', ephemeral: true });
-  await i.channel.send({ embeds: [new EmbedBuilder().setColor(0x2b6cb0).setTitle('TXRP Support').setDescription('Need help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.')], components: [row(button('support_open', 'Open support ticket', ButtonStyle.Primary))] });
+  await i.channel.send({ files: [{ attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' }, { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }], embeds: [new EmbedBuilder().setImage('attachment://support-top.png'), new EmbedBuilder().setColor(0x2b6cb0).setTitle('TXRP Support').setDescription('Need help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.'), new EmbedBuilder().setImage('attachment://support-bottom.png')], components: [row(button('support_open', 'Open support ticket', ButtonStyle.Primary))] });
   await i.reply({ content: 'Support panel posted.', ephemeral: true });
 });
 bot.login(process.env.DISCORD_TOKEN);
