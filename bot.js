@@ -7,7 +7,7 @@ const http = require('node:http');
 const GUILD = '1581987356980945008';
 const WELCOME = '1582002701137481848';
 const SUPPORT = '1582002417589948447';
-const staffRole = process.env.SUPPORT_ROLE_ID;
+const staffRole = process.env.SUPPORT_ROLE_ID || process.env.SUPPORT_ROLE;
 if (!process.env.DISCORD_TOKEN || !staffRole) throw new Error('Set DISCORD_TOKEN and SUPPORT_ROLE_ID in .env');
 const ai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20000, maxRetries: 0 }) : null;
 const bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
