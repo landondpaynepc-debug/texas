@@ -149,13 +149,18 @@ bot.on(Events.InteractionCreate, async i => {
       const channel = await activationStep(i.guild.channels.fetch(ACTIVATIONS), 'Activation channel lookup');
       console.log('Activation: destination checked');
       if (!channel?.isTextBased() || !channel.isSendable()) return await i.editReply('I cannot post in the activation channel. Please contact staff.');
-      const embed = new EmbedBuilder().setTitle('Business Activation').setDescription('A business is now active.').addFields(
-        { name: 'Business name', value: name },
-        { name: 'Activated by', value: '<@' + i.user.id + '>' },
-        { name: 'Voice chat', value: '[Join voice chat](' + link + ')' },
-        { name: 'Activated', value: '<t:' + Math.floor(Date.now() / 1000) + ':F>' }
-      );
-      await activationStep(channel.send({ embeds: [embed], components: [row(button('activation_end:' + i.user.id, 'Deactivate', ButtonStyle.Secondary))], allowedMentions: safe, nonce: i.id, enforceNonce: true }), 'Posting activation');
+      const safeName = name.replace(/[\\`*_~|>\[\]]/g, '\\$&');
+      const embed = new EmbedBuilder()
+        .setTitle('Business Activation: ' + name)
+        .setDescription('We are announcing that **' + safeName + '** is now active within the TXRP | Business Association. Please review the information below.')
+        .setThumbnail('attachment://activation-icon.png')
+        .addFields(
+          { name: 'Activation Information', value: '**Activated by:** <@' + i.user.id + '> (' + i.user.id + ')\n**Activation time:** <t:' + Math.floor(Date.now() / 1000) + ':F>\n**Voice chat:** [Join voice chat](' + link + ')' },
+          { name: 'Status', value: 'This business is currently active. Press **Deactivate** when the activation is over.' },
+          { name: 'Business name', value: name }
+        )
+        .setFooter({ text: 'TXRP | Business Association' });
+      await activationStep(channel.send({ embeds: [embed], files: [{ attachment: path.join(__dirname, 'assets/activation-icon.png'), name: 'activation-icon.png' }], components: [row(button('activation_end:' + i.user.id, 'Deactivate', ButtonStyle.Secondary))], allowedMentions: safe, nonce: i.id, enforceNonce: true }), 'Posting activation');
       console.log('Activation: announcement posted');
       await i.editReply('Your business activation has been posted.');
       return;
@@ -166,14 +171,19 @@ bot.on(Events.InteractionCreate, async i => {
       if (i.user.id !== activator && !staff(i) && !i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({ content: 'Only the person who activated this business or staff can deactivate it.', ephemeral: true });
       await i.deferUpdate();
       const original = i.message.embeds[0];
-      if (!original || original.title !== 'Business Activation') return;
+      if (!original || !(original.title === 'Business Activation' || original.title?.startsWith('Business Activation: '))) return;
       const name = original.fields.find(field => field.name === 'Business name')?.value || 'Business';
-      const updated = new EmbedBuilder().setTitle('Business Deactivation').setDescription('This business is no longer active.').addFields(
-        { name: 'Business name', value: name },
-        { name: 'Deactivated by', value: '<@' + i.user.id + '>' },
-        { name: 'Deactivated', value: '<t:' + Math.floor(Date.now() / 1000) + ':F>' }
-      );
-      await i.message.edit({ embeds: [updated], components: [row(button('activation_ended', 'Deactivated', ButtonStyle.Secondary).setDisabled(true))], allowedMentions: safe });
+      const safeName = name.replace(/[\\`*_~|>\[\]]/g, '\\$&');
+      const updated = new EmbedBuilder()
+        .setTitle('Business Deactivation: ' + name)
+        .setDescription('We are announcing that **' + safeName + '** has been deactivated within the TXRP | Business Association. Please review the information below.')
+        .setThumbnail('attachment://activation-icon.png')
+        .addFields(
+          { name: 'Deactivation Information', value: '**Business name:** ' + safeName + '\n**Deactivated by:** <@' + i.user.id + '> (' + i.user.id + ')\n**Deactivation time:** <t:' + Math.floor(Date.now() / 1000) + ':F>' },
+          { name: 'Status', value: 'This business is no longer active until it is activated again.' }
+        )
+        .setFooter({ text: 'TXRP | Business Association' });
+      await i.message.edit({ embeds: [updated], attachments: [], files: [{ attachment: path.join(__dirname, 'assets/activation-icon.png'), name: 'activation-icon.png' }], components: [row(button('activation_ended', 'Deactivated', ButtonStyle.Secondary).setDisabled(true))], allowedMentions: safe });
     }
   } catch (error) {
     console.error('Activation failed:', error.code || error.message);
