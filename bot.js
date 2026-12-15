@@ -32,7 +32,9 @@ function panelPayload() {
       type: 17,
       components: [
         { type: 12, items: [{ media: { url: 'attachment://support-top.png' } }] },
+        { type: 14, divider: true, spacing: 1 },
         { type: 10, content: '**TXRP Support**\nNeed help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.' },
+        { type: 14, divider: true, spacing: 1 },
         { type: 12, items: [{ media: { url: 'attachment://support-bottom.png' } }] },
         { type: 1, components: [{ type: 2, style: 1, custom_id: 'support_open', label: 'Open support ticket' }] }
       ]
@@ -51,6 +53,7 @@ function isCurrentPanel(message) {
   return message.components.some(component => {
     const data = typeof component.toJSON === 'function' ? component.toJSON() : component;
     return data.type === 17 && data.accent_color == null &&
+      data.components?.filter(child => child.type === 14).length === 2 &&
       data.components?.some(child => child.type === 10 && child.content?.includes('**TXRP Support**'));
   });
 }
