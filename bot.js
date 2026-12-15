@@ -121,26 +121,29 @@ bot.on(Events.InteractionCreate, async i => {
   if (i.guildId !== GUILD) return;
   try {
     if (i.isChatInputCommand() && i.commandName === 'activate') {
+      console.log('Activation: command received');
       const modal = new ModalBuilder().setCustomId('activation_form').setTitle('Activate a business');
       const name = new TextInputBuilder().setCustomId('business_name').setLabel('Business name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100);
       const voice = new TextInputBuilder().setCustomId('voice_link').setLabel('Voice chat link').setStyle(TextInputStyle.Short).setPlaceholder('https://discord.com/channels/...').setRequired(true).setMaxLength(200);
       await i.showModal(modal.addComponents(row(name), row(voice)));
+      console.log('Activation: form shown');
       return;
     }
     if (i.isModalSubmit() && i.customId === 'activation_form') {
+      console.log('Activation: form submission received');
       await i.deferReply({ ephemeral: true });
       console.log('Activation: form received');
       const name = i.fields.getTextInputValue('business_name').trim();
       const link = i.fields.getTextInputValue('voice_link').trim();
       const match = link.match(/^https:\/\/(?:www\.)?discord\.com\/channels\/(\d+)\/(\d+)\/?$/i);
-      if (!name) return i.editReply('Please enter a business name and try /activate again.');
-      if (!match || match[1] !== GUILD) return i.editReply('Please use a voice channel link from this server and try /activate again.');
+      if (!name) { console.log('Activation: missing business name'); return await i.editReply('Please enter a business name and try /activate again.'); }
+      if (!match || match[1] !== GUILD) { console.log('Activation: voice link invalid or from another server'); return await i.editReply('Please use a voice channel link from this server and try /activate again.'); }
       const voice = await activationStep(i.guild.channels.fetch(match[2]), 'Voice channel lookup');
       console.log('Activation: voice channel checked');
-      if (!voice || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(voice.type)) return i.editReply('That link does not point to a voice channel in this server. Please try /activate again.');
+      if (!voice || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(voice.type)) return await i.editReply('That link does not point to a voice channel in this server. Please try /activate again.');
       const channel = await activationStep(i.guild.channels.fetch(ACTIVATIONS), 'Activation channel lookup');
       console.log('Activation: destination checked');
-      if (!channel?.isTextBased() || !channel.isSendable()) return i.editReply('I cannot post in the activation channel. Please contact staff.');
+      if (!channel?.isTextBased() || !channel.isSendable()) return await i.editReply('I cannot post in the activation channel. Please contact staff.');
       const embed = new EmbedBuilder().setTitle('Business Activation').setDescription('A business is now active.').addFields(
         { name: 'Business name', value: name },
         { name: 'Activated by', value: '<@' + i.user.id + '>' },
