@@ -10,6 +10,7 @@ const SUPPORT = '1582002417589948447';
 const ACTIVATIONS = '1582001684002119883';
 const staffRole = process.env.SUPPORT_ROLE_ID || process.env.SUPPORT_ROLE;
 if (!process.env.DISCORD_TOKEN || !staffRole) throw new Error('Set DISCORD_TOKEN and SUPPORT_ROLE_ID in .env');
+let healthServer;
 const bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
 const running = new Set();
 const safe = { parse: [] };
@@ -98,7 +99,7 @@ function ensureSupportPanel(channel, nonce) {
 
 bot.once(Events.ClientReady, c => {
   console.log('Logged in as ' + c.user.tag);
-  if (process.env.PORT) http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(Number(process.env.PORT), '0.0.0.0');
+  if (process.env.PORT) healthServer = http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(Number(process.env.PORT), '0.0.0.0');
   bot.channels.fetch(SUPPORT).then(channel => ensureSupportPanel(channel)).catch(error => console.error('Support panel check failed:', error));
   c.guilds.fetch(GUILD).then(guild => guild.commands.create(new SlashCommandBuilder().setName('activate').setDescription('Announce that a business is active.').toJSON())).then(() => console.log('Registered /activate')).catch(error => console.error('Could not register /activate:', error.code || error.message));
 });
@@ -262,4 +263,17 @@ bot.on(Events.MessageCreate, async message => {
     await message.reply({ content: 'I could not complete that command. Please check my channel permissions.', allowedMentions: safe }).catch(() => {});
   }
 });
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log('Shutting down Discord connection');
+  const timeout = setTimeout(() => process.exit(1), 8000);
+  timeout.unref();
+  try { await bot.destroy(); } catch (error) { console.error('Discord shutdown failed:', error.message); }
+  if (healthServer) healthServer.close(() => process.exit(0));
+  else process.exit(0);
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 bot.login(process.env.DISCORD_TOKEN);
