@@ -8,7 +8,7 @@ Posts a new welcome embed for each member who joins and runs private AI-assisted
 2. Copy `.env.example` to `.env`. Set the Discord bot token, application/client ID, and support staff role ID. Set an OpenAI API key and an accessible model to enable AI replies; without a key, tickets still work and staff can respond. Keep the file private. API usage may incur charges.
 3. In the Discord Developer Portal, enable **Server Members Intent** and **Message Content Intent** for the bot. Invite it with the `bot` and `applications.commands` scopes.
 4. Grant the bot View Channel, Send Messages, Embed Links, Read Message History, Create Private Threads, Send Messages in Threads, and Manage Threads in the support channel; grant View Channel, Send Messages and Embed Links in the welcome channel. Staff need View Channel and Manage Threads to see and manage private tickets. Check the channel's permission overrides and Discord's private-thread availability for your server.
-5. Run `npm run register` once. This replaces this bot's guild-specific slash command list. Start the bot with `npm start`, then run `/support-panel` in the support channel as a server manager. Keep the bot running.
+5. Start the bot with `npm start`, then send `$support` in the support channel as a server manager. Keep the bot running.
 
 The supplied server and channel IDs are in `bot.js`. Each welcome has a disabled button showing the member count at join time; older buttons do not update.
 
