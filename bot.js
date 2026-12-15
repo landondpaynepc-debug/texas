@@ -99,9 +99,26 @@ bot.on(Events.MessageCreate, async i => {
   if (i.author.bot || i.guildId !== GUILD || i.content.trim().toLowerCase() !== '$support') return;
   if (!(i.member?.roles.cache.has(staffRole) || i.member?.permissions.has(PermissionFlagsBits.ManageThreads) || i.member?.permissions.has(PermissionFlagsBits.ManageGuild))) return i.reply({ content: 'Only support staff can post the panel.', allowedMentions: safe });
   if (i.channelId !== SUPPORT) return i.reply({ content: 'Run this command in the support channel.', allowedMentions: safe });
-  const recent = await i.channel.messages.fetch({ limit: 100 });
-  const existingPanel = recent.find(m => m.author.id === bot.user.id && m.components.some(r => r.components.some(c => c.customId === 'support_open')));
-  if (existingPanel) return;
-  await i.channel.send({ nonce: i.id, enforceNonce: true, files: [{ attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' }, { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }], embeds: [new EmbedBuilder().setImage('attachment://support-top.png'), new EmbedBuilder().setColor(0x2b6cb0).setTitle('TXRP Support').setDescription('Need help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.'), new EmbedBuilder().setImage('attachment://support-bottom.png')], components: [row(button('support_open', 'Open support ticket', ButtonStyle.Primary))] });
+  try {
+    const recent = await i.channel.messages.fetch({ limit: 100 });
+    const containsButton = components => components.some(c => c.customId === 'support_open' || (c.components && containsButton(c.components)));
+    if (recent.some(m => m.author.id === bot.user.id && containsButton(m.components))) return;
+    await i.channel.send({
+      nonce: i.id, enforceNonce: true, flags: 32768,
+      files: [
+        { attachment: path.join(__dirname, 'assets/support-top.png'), name: 'support-top.png' },
+        { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }
+      ],
+      components: [{
+        type: 17, accent_color: 0x2b6cb0,
+        components: [
+          { type: 12, items: [{ media: { url: 'attachment://support-top.png' } }] },
+          { type: 10, content: '## TXRP Support\nNeed help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.' },
+          { type: 12, items: [{ media: { url: 'attachment://support-bottom.png' } }] },
+          { type: 1, components: [{ type: 2, style: 1, custom_id: 'support_open', label: 'Open support ticket' }] }
+        ]
+      }]
+    });
+  } catch (e) { console.error('Support panel failed:', e); }
 });
 bot.login(process.env.DISCORD_TOKEN);
