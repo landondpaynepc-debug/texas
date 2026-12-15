@@ -29,23 +29,16 @@ function panelPayload() {
       { attachment: path.join(__dirname, 'assets/support-bottom.png'), name: 'support-bottom.png' }
     ],
     components: [{
-      type: 17, accent_color: 0x2b6cb0,
+      type: 17,
       components: [
         { type: 12, items: [{ media: { url: 'attachment://support-top.png' } }] },
-        { type: 10, content: '**How can we assist you?**\nOpen a private ticket and tell us what kind of help you need. An AI assistant can help while you wait for staff.' },
-        { type: 14, divider: true, spacing: 1 },
-        { type: 10, content: '**General Support**\nServer questions, technical issues, and help getting started.' },
-        { type: 14, divider: true, spacing: 1 },
-        { type: 10, content: '**Management Support**\nStaff concerns and requests that need a manager.' },
-        { type: 14, divider: true, spacing: 1 },
-        { type: 10, content: '**Ownership Support**\nRequests that need an owner’s attention.' },
+        { type: 10, content: '**TXRP Support**\nNeed help? Open a private ticket. An AI assistant can help while you wait for staff. You can request a human at any time.' },
         { type: 12, items: [{ media: { url: 'attachment://support-bottom.png' } }] },
         { type: 1, components: [{ type: 2, style: 1, custom_id: 'support_open', label: 'Open support ticket' }] }
       ]
     }]
   };
 }
-
 function containsSupportButton(components) {
   return Array.from(components || []).some(component =>
     (component.customId || component.custom_id) === 'support_open' ||
@@ -55,10 +48,11 @@ function containsSupportButton(components) {
 }
 
 function isCurrentPanel(message) {
-  return message.components.some(component =>
-    component.type === 17 &&
-    component.components?.some(child => child.type === 10 && child.content?.includes('How can we assist you?'))
-  );
+  return message.components.some(component => {
+    const data = typeof component.toJSON === 'function' ? component.toJSON() : component;
+    return data.type === 17 && data.accent_color == null &&
+      data.components?.some(child => child.type === 10 && child.content?.includes('**TXRP Support**'));
+  });
 }
 
 async function findSupportPanels(channel) {
@@ -110,7 +104,7 @@ bot.on(Events.GuildMemberAdd, async member => {
   if (member.guild.id !== GUILD) return;
   try {
     const channel = await bot.channels.fetch(WELCOME);
-    const embed = new EmbedBuilder().setColor(0x2b6cb0).setDescription(
+    const embed = new EmbedBuilder().setDescription(
       'Welcome ' + member.toString() + ' to TXRP | Business Association! Head over to [**Text⁠📝apply-here**](https://discord.com/channels/1581987356980945008/1582000183431008346) and look over all the applications. Head over to [**Text⁠🎟️support**](https://discord.com/channels/1581987356980945008/1582002417589948447) for help or feel free to ask someone in here. Thanks for joining and have a wonderful day!'
     );
     await channel.send({ embeds: [embed], components: [row(button('member_count', 'Members: ' + member.guild.memberCount).setDisabled(true))], allowedMentions: { users: [member.id] } });
@@ -158,9 +152,27 @@ bot.on(Events.InteractionCreate, async i => {
   } catch (e) { console.error('Interaction failed:', e); if (i.deferred || i.replied) await i.followUp({ content: 'Something went wrong. Please contact staff.', ephemeral: true }).catch(() => {}); else await i.reply({ content: 'Something went wrong. Please contact staff.', ephemeral: true }).catch(() => {}); }
 });
 
+const aiUnavailableThreads = new Set();
+let aiPausedUntil = 0;
+async function notifyAiUnavailable(message) {
+  if (aiUnavailableThreads.has(message.channelId)) return;
+  aiUnavailableThreads.add(message.channelId);
+  try {
+    const recent = await message.channel.messages.fetch({ limit: 30 });
+    if ([...recent.values()].some(item => item.author.id === bot.user.id && item.content.startsWith('AI support is '))) return;
+    await message.reply({
+      content: 'AI support is unavailable right now. Please use Request human so staff can help.',
+      allowedMentions: safe, nonce: 'ai-' + message.channelId, enforceNonce: true
+    });
+  } catch (error) {
+    aiUnavailableThreads.delete(message.channelId);
+    console.error('AI fallback failed:', error);
+  }
+}
+
 bot.on(Events.MessageCreate, async m => {
   if (m.author.bot || m.guildId !== GUILD || !ticket(m.channel) || m.channel.name.startsWith('claimed-') || m.author.id !== owner(m.channel) || !m.content.trim()) return;
-  if (!ai) return m.reply({ content: 'AI support is unavailable. A staff member can still help you.', allowedMentions: safe });
+  if (!ai || Date.now() < aiPausedUntil) return notifyAiUnavailable(m);
   if (running.has(m.channelId) || Date.now() - (cooldown.get(m.channelId) || 0) < 5000) return;
   running.add(m.channelId); cooldown.set(m.channelId, Date.now());
   try {
@@ -173,8 +185,13 @@ bot.on(Events.MessageCreate, async m => {
       input, max_output_tokens: 400, store: false
     });
     if (ticket(m.channel) && !m.channel.name.startsWith('claimed-')) await m.reply({ content: (response.output_text || 'A staff member can help with this. Please use Request human.').slice(0, 1900), allowedMentions: safe });
-  } catch (e) { console.error('AI support failed:', e.message); await m.reply({ content: 'AI support is temporarily unavailable. Please use Request human and staff can help.', allowedMentions: safe }).catch(() => {}); }
-  finally { running.delete(m.channelId); }
+  } catch (error) {
+    console.error('AI support failed:', error.code || error.message);
+    if (['credit_balance_exhausted', 'project_spend_limit_exceeded', 'organization_spend_limit_exceeded', 'api_key_spend_limit_exceeded'].includes(error.code) || /no credits remaining/i.test(error.message || '')) {
+      aiPausedUntil = Date.now() + 10 * 60 * 1000;
+    }
+    await notifyAiUnavailable(m);
+  } finally { running.delete(m.channelId); }
 });
 
 bot.on(Events.MessageCreate, async message => {
