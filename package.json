@@ -2,7 +2,7 @@
   "name": "txrp-support-bot",
   "version": "1.0.0",
   "private": true,
-  "description": "Discord welcome and AI-assisted support bot",
+  "description": "Discord welcome and support bot",
   "main": "bot.js",
   "scripts": {
     "start": "node bot.js",
@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "discord.js": "^14.19.3",
-    "dotenv": "^16.4.7",
-    "openai": "^5.0.0"
+    "dotenv": "^16.4.7"
   }
 }
