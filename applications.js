@@ -1,0 +1,113 @@
+const path = require('node:path');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const GUILD = '1581987356980945008', REVIEW = '1582015211215523930', RESULTS = '1582000482799456307', REVIEW_ROLE = '1582324615479296131';
+const types = {
+  bar: { title: 'Bar Exam', role: '1581993049503047791', description: 'Apply to take the bar exam.', questions: ['What is your in-game name?', 'Why do you want to take the bar exam?', 'What experience do you have with law?', 'How would you handle a conflict of interest?', 'How would you prepare for a client case?'] },
+  employee: { title: 'Employee License', role: '1581994749932609607', description: 'Apply for an employee license.', questions: ['What is your in-game name?', 'Why do you want an employee license?', 'What work experience do you have?', 'How would you handle a difficult customer?', 'How would you follow workplace rules?'] },
+  professional: { title: 'Professional Services License', role: '1581994861752750200', description: 'Apply for a professional services license.', questions: ['What is your in-game name?', 'Which services do you want to provide?', 'What relevant experience do you have?', 'How will you protect client information?', 'How will you handle a client complaint?'] }
+};
+const row = (...x) => new ActionRowBuilder().addComponents(...x);
+const button = (id, label) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(ButtonStyle.Secondary);
+const safe = { parse: [] };
+const locks = new Set();
+
+function panelPayload(id) {
+  const children = [
+    { type: 12, items: [{ media: { url: 'attachment://apply-banner.png' } }] },
+    { type: 14, divider: true, spacing: 1 },
+    { type: 10, content: '## Application Section & Information\nChoose an application below. The bot will send you a private form in DMs. After you submit it, staff will review your answers.' }
+  ];
+  for (const [key, item] of Object.entries(types)) {
+    children.push({ type: 14, divider: true, spacing: 1 });
+    children.push({ type: 9, components: [{ type: 10, content: '**' + item.title + '**\n' + item.description }], accessory: { type: 2, style: 2, custom_id: 'application_open:' + key, label: 'Apply' } });
+  }
+  return { flags: 32768, nonce: id, enforceNonce: true, files: [{ attachment: path.join(__dirname, 'assets/apply-banner.png'), name: 'apply-banner.png' }], components: [{ type: 17, components: children }], allowedMentions: safe };
+}
+function form(key) {
+  const modal = new ModalBuilder().setCustomId('application_form:' + key).setTitle(types[key].title + ' Application');
+  types[key].questions.forEach((question, n) => modal.addComponents(row(new TextInputBuilder().setCustomId('answer_' + n).setLabel(question).setStyle(n === 0 ? TextInputStyle.Short : TextInputStyle.Paragraph).setRequired(true).setMaxLength(n === 0 ? 100 : 700))));
+  return modal;
+}
+function canReview(i) { return i.inGuild() && i.guildId === GUILD && i.member?.roles?.cache?.has(REVIEW_ROLE); }
+function install(bot) {
+  bot.on('interactionCreate', async i => {
+    try {
+      if (i.isButton() && i.customId.startsWith('application_open:')) {
+        const key = i.customId.split(':')[1];
+        if (!types[key] || !i.inGuild() || i.guildId !== GUILD) return;
+        await i.deferReply({ ephemeral: true });
+        try {
+          const questions = types[key].questions.map((q, n) => (n + 1) + '. ' + q).join('\n');
+          await i.user.send({ embeds: [new EmbedBuilder().setTitle(types[key].title + ' Application').setDescription('Answer these questions in the form below:\n\n' + questions + '\n\nDo not share passwords or sensitive personal information.')], components: [row(button('application_begin:' + key, 'Open application form'))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
+          await i.editReply('I sent the application to your DMs. Open the form there to answer the questions.');
+        } catch (error) {
+          console.error('Application DM failed:', error.code || error.message);
+          await i.editReply('I could not send you a DM. Please enable server DMs and try again.');
+        }
+        return;
+      }
+      if (i.isButton() && i.customId.startsWith('application_begin:')) {
+        const key = i.customId.split(':')[1];
+        if (i.inGuild() || !types[key]) return;
+        await i.showModal(form(key)); return;
+      }
+      if (i.isModalSubmit() && i.customId.startsWith('application_form:')) {
+        const key = i.customId.split(':')[1];
+        if (i.inGuild() || !types[key]) return;
+        await i.deferReply();
+        const answers = types[key].questions.map((question, n) => ({ name: question, value: i.fields.getTextInputValue('answer_' + n).trim() || 'No answer' }));
+        const channel = await bot.channels.fetch(REVIEW);
+        if (!channel?.isTextBased() || !channel.isSendable()) throw new Error('Review channel unavailable');
+        const embed = new EmbedBuilder().setTitle(types[key].title + ' Application').setDescription('Applicant: <@' + i.user.id + '> (' + i.user.id + ')\nStatus: **Pending review**').addFields(answers).setTimestamp().setFooter({ text: 'application:' + key + ':' + i.user.id + ':pending' });
+        await channel.send({ embeds: [embed], components: [row(button('application_decide:accept:' + key + ':' + i.user.id, 'Accept'), button('application_decide:deny:' + key + ':' + i.user.id, 'Deny'))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
+        await i.editReply('Your application has been submitted for staff review.'); return;
+      }
+      if (i.isButton() && i.customId.startsWith('application_decide:')) {
+        if (!canReview(i) || i.channelId !== REVIEW) return i.reply({ content: 'Only the application reviewer role can review applications.', ephemeral: true });
+        if (i.message.author.id !== bot.user.id) return;
+        const [, action, key, userId] = i.customId.split(':');
+        if (!['accept', 'deny'].includes(action) || !types[key] || !/^\d{17,20}$/.test(userId) || i.message.embeds[0]?.footer?.text !== 'application:' + key + ':' + userId + ':pending') return i.reply({ content: 'This application is no longer pending.', ephemeral: true });
+        const modal = new ModalBuilder().setCustomId('application_result:' + action + ':' + key + ':' + userId + ':' + i.message.id).setTitle(action === 'accept' ? 'Accept application' : 'Deny application');
+        modal.addComponents(row(new TextInputBuilder().setCustomId('result_message').setLabel('Message to the applicant').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
+        await i.showModal(modal); return;
+      }
+      if (i.isModalSubmit() && i.customId.startsWith('application_result:')) {
+        if (!canReview(i) || i.channelId !== REVIEW) return i.reply({ content: 'Only the application reviewer role can review applications.', ephemeral: true });
+        const [, action, key, userId, reviewId] = i.customId.split(':');
+        if (!['accept', 'deny'].includes(action) || !types[key] || !/^\d{17,20}$/.test(userId) || !/^\d{17,20}$/.test(reviewId)) return i.reply({ content: 'Invalid review.', ephemeral: true });
+        if (locks.has(reviewId)) return i.reply({ content: 'This application is already being processed.', ephemeral: true });
+        locks.add(reviewId);
+        try {
+          await i.deferReply({ ephemeral: true });
+          const note = i.fields.getTextInputValue('result_message').trim();
+          if (!note) return await i.editReply('Please provide a result message.');
+          const channel = await i.guild.channels.fetch(REVIEW);
+          const original = await channel.messages.fetch(reviewId);
+          if (original.author.id !== bot.user.id || original.embeds[0]?.footer?.text !== 'application:' + key + ':' + userId + ':pending') return await i.editReply('This application is no longer pending.');
+          const results = await i.guild.channels.fetch(RESULTS);
+          if (!results?.isTextBased() || !results.isSendable()) throw new Error('Results channel unavailable');
+          if (action === 'accept') {
+            const member = await i.guild.members.fetch(userId).catch(() => null);
+            if (!member) return await i.editReply('The applicant is no longer in the server, so I could not assign the role. The application remains pending.');
+            try { await member.roles.add(types[key].role, 'Application accepted by ' + i.user.id); }
+            catch (error) { console.error('Application role assignment failed:', error.code || error.message); return await i.editReply('I could not assign the role. Check my Manage Roles permission and role hierarchy. The application remains pending.'); }
+          }
+          const status = action === 'accept' ? 'Passed' : 'Denied';
+          const file = action === 'accept' ? 'passed-banner.png' : 'failed-banner.png';
+          const embed = new EmbedBuilder().setTitle(types[key].title + ' — ' + status).setDescription(note).setImage('attachment://' + file).setFooter({ text: 'TXRP | Business Association' }).setTimestamp();
+          await results.send({ content: '<@' + userId + '>', embeds: [embed], files: [{ attachment: path.join(__dirname, 'assets', file), name: file }], allowedMentions: { users: [userId] }, nonce: 'r' + reviewId, enforceNonce: true });
+          const updated = EmbedBuilder.from(original.embeds[0]).setDescription('Applicant: <@' + userId + '> (' + userId + ')\nStatus: **' + status + '**\nReviewed by: <@' + i.user.id + '>').setFooter({ text: 'application:' + key + ':' + userId + ':' + action });
+          await original.edit({ embeds: [updated], components: [row(button('application_closed:' + reviewId, status).setDisabled(true))], allowedMentions: safe });
+          await i.editReply('The application was ' + (action === 'accept' ? 'accepted' : 'denied') + ' and the result was posted.');
+        } finally { locks.delete(reviewId); }
+      }
+    } catch (error) {
+      console.error('Application operation failed:', error.code || error.message);
+      const text = 'I could not complete this application action. Please check the bot permissions and try again.';
+      if (i.deferred && !i.replied) await i.editReply(text).catch(() => {});
+      else if (i.replied && i.inGuild()) await i.followUp({ content: text, ephemeral: true }).catch(() => {});
+      else if (!i.replied) await i.reply(i.inGuild() ? { content: text, ephemeral: true } : { content: text }).catch(() => {});
+    }
+  });
+}
+module.exports = { install, panelPayload };

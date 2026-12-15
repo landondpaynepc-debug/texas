@@ -17,3 +17,7 @@ The supplied server and channel IDs are in `bot.js`. Each welcome has a disabled
 Members open a private thread from the panel and the support role is notified. When `GEMINI_API_KEY` is configured, ticket-owner text and recent Gemini replies are sent to Google for AI assistance until staff claim the ticket. Google may use free-tier content to improve products; do not send sensitive information. Free tier availability and quotas depend on the project and model. Staff can claim tickets. The ticket owner or staff can request help or close a ticket. Archived threads remain available to staff.
 
 Only one active ticket per member is allowed. The bot does not store tickets in its own database; Discord retains threads according to server settings.
+
+## Applications
+
+Support staff can use `$application` to post the application panel. Applicants receive a private DM with five questions and submit their answers through a form. Submitted applications are sent to the review channel; only members of the configured reviewer role can accept or deny them. Reviewers enter a custom message for the results channel. On acceptance, the bot assigns the matching role. The bot needs Manage Roles with its highest role above all three license roles, plus access to the review and results channels. Applicants must allow server DMs.

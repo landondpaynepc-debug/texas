@@ -1,6 +1,7 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits, Partials, Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, PermissionFlagsBits, SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const path = require('node:path');
+const applicationSystem = require('./applications');
 const http = require('node:http');
 
 const COMMAND_PREFIX = '$';
@@ -12,6 +13,7 @@ const staffRole = process.env.SUPPORT_ROLE_ID || process.env.SUPPORT_ROLE;
 if (!process.env.DISCORD_TOKEN || !staffRole) throw new Error('Set DISCORD_TOKEN and SUPPORT_ROLE_ID in .env');
 let healthServer;
 const bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
+applicationSystem.install(bot);
 const running = new Set();
 const safe = { parse: [] };
 const staff = i => i.memberPermissions?.has(PermissionFlagsBits.ManageThreads) || i.member?.roles?.cache?.has(staffRole);
@@ -253,7 +255,7 @@ bot.on(Events.MessageCreate, async message => {
   const match = input.match(/^(\S+)(?:\s+([\s\S]*))?$/);
   if (!match) return;
   const command = match[1].toLowerCase();
-  if (!['support', 'say'].includes(command)) return;
+  if (!['support', 'say', 'application'].includes(command)) return;
   if (!(message.member?.roles.cache.has(staffRole) || message.member?.permissions.has(PermissionFlagsBits.ManageThreads) || message.member?.permissions.has(PermissionFlagsBits.ManageGuild))) {
     return message.reply({ content: 'Only support staff can use this command.', allowedMentions: safe });
   }
@@ -263,6 +265,8 @@ bot.on(Events.MessageCreate, async message => {
   try {
     if (command === 'support') {
       await ensureSupportPanel(message.channel, message.id);
+    } else if (command === 'application') {
+      await message.channel.send(applicationSystem.panelPayload(message.id));
     } else {
       await message.channel.send({ content: sayText, allowedMentions: safe, nonce: message.id, enforceNonce: true });
     }
