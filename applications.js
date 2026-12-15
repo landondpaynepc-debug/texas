@@ -1,10 +1,11 @@
 const path = require('node:path');
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const GUILD = '1581987356980945008', REVIEW = '1582330516592533554', RESULTS = '1582000482799456307', REVIEW_ROLE = '1582324615479296131';
+const GUILD = '1581987356980945008', LEGACY_REVIEW = '1582330516592533554', RESULTS = '1582000482799456307', REVIEW_ROLE = '1582324615479296131';
 const types = {
-  bar: { title: 'Inspector Position', role: '1581993049503047791', description: 'Apply to inspect buildings and businesses.', questions: ["Can you walk me through how you would prepare for and conduct a routine inspection of a business you’ve never visited before?","Tell me about a time you discovered a serious violation or safety issue during an inspection. How did you handle it, and what was the outcome?","How do you balance being firm and enforcing regulations with maintaining a professional, fair relationship with business owners?","What steps do you take to stay current with changing regulations, codes, and industry standards that affect the businesses you inspect?","Describe a situation where a business owner strongly disagreed with your findings or recommendations. How did you handle the disagreement?"] },
-  employee: { title: 'Employee License', role: '1581994749932609607', description: 'Apply for an employee license.', questions: ['What is your in-game name?', 'Why do you want an employee license?', 'What work experience do you have?', 'How would you handle a difficult customer?', 'How would you follow workplace rules?'] },
-  professional: { title: 'Professional Services License', role: '1581994861752750200', description: 'Apply for a professional services license.', questions: ['What is your in-game name?', 'Which services do you want to provide?', 'What relevant experience do you have?', 'How will you protect client information?', 'How will you handle a client complaint?'] }
+  bar: { reviewChannel: '1582331024795373712', title: 'Inspector Position', role: '1581993049503047791', description: 'Apply to inspect buildings and businesses.', questions: ["Can you walk me through how you would prepare for and conduct a routine inspection of a business you’ve never visited before?","Tell me about a time you discovered a serious violation or safety issue during an inspection. How did you handle it, and what was the outcome?","How do you balance being firm and enforcing regulations with maintaining a professional, fair relationship with business owners?","What steps do you take to stay current with changing regulations, codes, and industry standards that affect the businesses you inspect?","Describe a situation where a business owner strongly disagreed with your findings or recommendations. How did you handle the disagreement?"] },
+  employee: { reviewChannel: '1582330516592533554', title: 'Employee License', role: '1581994749932609607', description: 'Apply for an employee license.', questions: ['What is your in-game name?', 'Why do you want an employee license?', 'What work experience do you have?', 'How would you handle a difficult customer?', 'How would you follow workplace rules?'] },
+  professional: { reviewChannel: '1582330699913109584', title: 'Professional Services License', role: '1581994861752750200', description: 'Apply for a professional services license.', questions: ['What is your in-game name?', 'Which services do you want to provide?', 'What relevant experience do you have?', 'How will you protect client information?', 'How will you handle a client complaint?'] },
+  ownership: { reviewChannel: '1582330979471851530', title: 'Business Ownership', role: '1581994655887925339', description: 'Apply to own and operate a business.', questions: ['What is your in-game name?', 'What is your proposed business name?', 'Describe your business and its services.', 'How will you manage staff and customers?', 'How will you handle customer complaints?'] }
 };
 const row = (...x) => new ActionRowBuilder().addComponents(...x);
 const button = (id, label) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(ButtonStyle.Secondary);
@@ -14,11 +15,10 @@ const locks = new Set();
 function panelPayload(id) {
   const children = [
     { type: 12, items: [{ media: { url: 'attachment://apply-banner.png' } }] },
-    { type: 14, divider: true, spacing: 1 },
     { type: 10, content: '## Application Section & Information\nChoose an application below. The bot will send you a private form in DMs. After you submit it, staff will review your answers.' }
   ];
   for (const [key, item] of Object.entries(types)) {
-    children.push({ type: 14, divider: true, spacing: 1 });
+    if (children.length > 2) children.push({ type: 14, divider: true, spacing: 1 });
     children.push({ type: 9, components: [{ type: 10, content: '**' + item.title + '**\n' + item.description }], accessory: { type: 2, style: 2, custom_id: 'application_open:' + key, label: 'Apply' } });
   }
   return { flags: 32768, nonce: id, enforceNonce: true, files: [{ attachment: path.join(__dirname, 'assets/apply-banner.png'), name: 'apply-banner.png' }], components: [{ type: 17, components: children }], allowedMentions: safe };
@@ -53,9 +53,13 @@ function install(bot) {
   bot.once('clientReady', async () => {
     try {
       const guild = await bot.guilds.fetch(GUILD);
-      const channel = await guild.channels.fetch(REVIEW);
-      if (!channel?.isTextBased() || !channel.isSendable()) throw new Error('Review channel is not sendable');
-      console.log('Application review channel found');
+      for (const [key, type] of Object.entries(types)) {
+        try {
+          const channel = await guild.channels.fetch(type.reviewChannel);
+          if (!channel?.isTextBased() || !channel.isSendable()) throw new Error('Review channel is not sendable');
+          console.log('Application review channel found:', key);
+        } catch (error) { console.error('Application review channel check failed:', key, error.code || error.message); }
+      }
     } catch (error) { console.error('Application review channel check failed:', error.code || error.message); }
   });
   bot.on('interactionCreate', async i => {
@@ -89,7 +93,7 @@ function install(bot) {
         await i.deferReply(i.inGuild() ? { ephemeral: true } : {});
         const answers = types[key].questions.map((question, n) => ({ name: question, value: i.fields.getTextInputValue('answer_' + n).trim() || 'No answer' }));
         const guild = await bot.guilds.fetch(GUILD);
-        const channel = await guild.channels.fetch(REVIEW).catch(error => { console.error('Application review channel lookup failed:', error.code || error.message); return null; });
+        const channel = await guild.channels.fetch(types[key].reviewChannel).catch(error => { console.error('Application review channel lookup failed:', error.code || error.message); return null; });
         if (!channel?.isTextBased() || !channel.isSendable()) return await i.editReply('I could not access the application review channel. Please tell staff; your application was not submitted.');
         const embed = new EmbedBuilder().setTitle(types[key].title + ' Application').setDescription('Applicant: <@' + i.user.id + '> (' + i.user.id + ')\nStatus: **Pending review**').addFields(answers).setTimestamp().setFooter({ text: 'application:' + key + ':' + i.user.id + ':pending' });
         try {
@@ -101,17 +105,17 @@ function install(bot) {
         await i.editReply('Application sent for review! Staff will review your answers.'); return;
       }
       if (i.isButton() && i.customId.startsWith('application_decide:')) {
-        if (!canReview(i) || i.channelId !== REVIEW) return i.reply({ content: 'Only the application reviewer role can review applications.', ephemeral: true });
-        if (i.message.author.id !== bot.user.id) return;
         const [, action, key, userId] = i.customId.split(':');
+        if (!canReview(i) || !types[key] || ![types[key].reviewChannel, LEGACY_REVIEW].includes(i.channelId)) return i.reply({ content: 'Only the application reviewer role can review applications in the review channel.', ephemeral: true });
+        if (i.message.author.id !== bot.user.id) return;
         if (!['accept', 'deny'].includes(action) || !types[key] || !/^\d{17,20}$/.test(userId) || i.message.embeds[0]?.footer?.text !== 'application:' + key + ':' + userId + ':pending') return i.reply({ content: 'This application is no longer pending.', ephemeral: true });
         const modal = new ModalBuilder().setCustomId('application_result:' + action + ':' + key + ':' + userId + ':' + i.message.id).setTitle(action === 'accept' ? 'Accept application' : 'Deny application');
         modal.addComponents(row(new TextInputBuilder().setCustomId('result_message').setLabel('Message to the applicant').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
         await i.showModal(modal); return;
       }
       if (i.isModalSubmit() && i.customId.startsWith('application_result:')) {
-        if (!canReview(i) || i.channelId !== REVIEW) return i.reply({ content: 'Only the application reviewer role can review applications.', ephemeral: true });
         const [, action, key, userId, reviewId] = i.customId.split(':');
+        if (!canReview(i) || !types[key] || ![types[key].reviewChannel, LEGACY_REVIEW].includes(i.channelId)) return i.reply({ content: 'Only the application reviewer role can review applications in the review channel.', ephemeral: true });
         if (!['accept', 'deny'].includes(action) || !types[key] || !/^\d{17,20}$/.test(userId) || !/^\d{17,20}$/.test(reviewId)) return i.reply({ content: 'Invalid review.', ephemeral: true });
         if (locks.has(reviewId)) return i.reply({ content: 'This application is already being processed.', ephemeral: true });
         locks.add(reviewId);
@@ -119,7 +123,7 @@ function install(bot) {
           await i.deferReply({ ephemeral: true });
           const note = i.fields.getTextInputValue('result_message').trim();
           if (!note) return await i.editReply('Please provide a result message.');
-          const channel = await i.guild.channels.fetch(REVIEW);
+          const channel = await i.guild.channels.fetch(i.channelId);
           const original = await channel.messages.fetch(reviewId);
           if (original.author.id !== bot.user.id || original.embeds[0]?.footer?.text !== 'application:' + key + ':' + userId + ':pending') return await i.editReply('This application is no longer pending.');
           const results = await i.guild.channels.fetch(RESULTS);
