@@ -135,13 +135,17 @@ bot.on(Events.InteractionCreate, async i => {
       await i.deferReply({ ephemeral: true });
       console.log('Activation: form received');
       const name = i.fields.getTextInputValue('business_name').trim();
-      const link = i.fields.getTextInputValue('voice_link').trim();
-      const match = link.match(/^https:\/\/(?:www\.)?discord\.com\/channels\/(\d+)\/(\d+)\/?$/i);
+      const inputLink = i.fields.getTextInputValue('voice_link').trim();
       if (!name) { console.log('Activation: missing business name'); return await i.editReply('Please enter a business name and try /activate again.'); }
-      if (!match || match[1] !== GUILD) { console.log('Activation: voice link invalid or from another server'); return await i.editReply('Please use a voice channel link from this server and try /activate again.'); }
-      const voice = await activationStep(i.guild.channels.fetch(match[2]), 'Voice channel lookup');
-      console.log('Activation: voice channel checked');
-      if (!voice || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(voice.type)) return await i.editReply('That link does not point to a voice channel in this server. Please try /activate again.');
+      let link;
+      try {
+        const url = new URL(inputLink);
+        if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid link');
+        link = url.href.replace(/\(/g, '%28').replace(/\)/g, '%29');
+      } catch {
+        console.log('Activation: invalid voice link');
+        return await i.editReply('Please enter a valid HTTPS voice chat or invite link, then try /activate again.');
+      }
       const channel = await activationStep(i.guild.channels.fetch(ACTIVATIONS), 'Activation channel lookup');
       console.log('Activation: destination checked');
       if (!channel?.isTextBased() || !channel.isSendable()) return await i.editReply('I cannot post in the activation channel. Please contact staff.');
