@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Partials, Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, PermissionFlagsBits, SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const path = require('node:path');
 const http = require('node:http');
 
@@ -7,6 +7,7 @@ const COMMAND_PREFIX = '$';
 const GUILD = '1581987356980945008';
 const WELCOME = '1582002701137481848';
 const SUPPORT = '1582002417589948447';
+const ACTIVATIONS = '1582001684002119883';
 const staffRole = process.env.SUPPORT_ROLE_ID || process.env.SUPPORT_ROLE;
 if (!process.env.DISCORD_TOKEN || !staffRole) throw new Error('Set DISCORD_TOKEN and SUPPORT_ROLE_ID in .env');
 const bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
@@ -99,6 +100,7 @@ bot.once(Events.ClientReady, c => {
   console.log('Logged in as ' + c.user.tag);
   if (process.env.PORT) http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(Number(process.env.PORT), '0.0.0.0');
   bot.channels.fetch(SUPPORT).then(channel => ensureSupportPanel(channel)).catch(error => console.error('Support panel check failed:', error));
+  c.guilds.fetch(GUILD).then(guild => guild.commands.create(new SlashCommandBuilder().setName('activate').setDescription('Announce that a business is active.').toJSON())).then(() => console.log('Registered /activate')).catch(error => console.error('Could not register /activate:', error.code || error.message));
 });
 bot.on(Events.GuildMemberAdd, async member => {
   if (member.guild.id !== GUILD) return;
@@ -109,6 +111,60 @@ bot.on(Events.GuildMemberAdd, async member => {
     );
     await channel.send({ embeds: [embed], components: [row(button('member_count', 'Members: ' + member.guild.memberCount).setDisabled(true))], allowedMentions: { users: [member.id] } });
   } catch (e) { console.error('Welcome failed:', e); }
+});
+
+bot.on(Events.InteractionCreate, async i => {
+  if (i.guildId !== GUILD) return;
+  try {
+    if (i.isChatInputCommand() && i.commandName === 'activate') {
+      const modal = new ModalBuilder().setCustomId('activation_form').setTitle('Activate a business');
+      const name = new TextInputBuilder().setCustomId('business_name').setLabel('Business name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100);
+      const voice = new TextInputBuilder().setCustomId('voice_link').setLabel('Voice chat link').setStyle(TextInputStyle.Short).setPlaceholder('https://discord.com/channels/...').setRequired(true).setMaxLength(200);
+      await i.showModal(modal.addComponents(row(name), row(voice)));
+      return;
+    }
+    if (i.isModalSubmit() && i.customId === 'activation_form') {
+      await i.deferReply({ ephemeral: true });
+      const name = i.fields.getTextInputValue('business_name').trim();
+      const link = i.fields.getTextInputValue('voice_link').trim();
+      const match = link.match(/^https:\/\/(?:www\.)?discord\.com\/channels\/(\d+)\/(\d+)\/?$/i);
+      if (!name) return i.editReply('Please enter a business name and try /activate again.');
+      if (!match || match[1] !== GUILD) return i.editReply('Please use a voice channel link from this server and try /activate again.');
+      const voice = await i.guild.channels.fetch(match[2]).catch(() => null);
+      if (!voice || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(voice.type)) return i.editReply('That link does not point to a voice channel in this server. Please try /activate again.');
+      const channel = await i.guild.channels.fetch(ACTIVATIONS);
+      if (!channel?.isTextBased() || !channel.isSendable()) return i.editReply('I cannot post in the activation channel. Please contact staff.');
+      const embed = new EmbedBuilder().setTitle('Business Activation').setDescription('A business is now active.').addFields(
+        { name: 'Business name', value: name },
+        { name: 'Activated by', value: '<@' + i.user.id + '>' },
+        { name: 'Voice chat', value: '[Join voice chat](' + link + ')' },
+        { name: 'Activated', value: '<t:' + Math.floor(Date.now() / 1000) + ':F>' }
+      );
+      await channel.send({ embeds: [embed], components: [row(button('activation_end:' + i.user.id, 'Deactivate', ButtonStyle.Secondary))], allowedMentions: safe, nonce: i.id, enforceNonce: true });
+      await i.editReply('Your business activation has been posted.');
+      return;
+    }
+    if (i.isButton() && i.customId.startsWith('activation_end:')) {
+      if (i.channelId !== ACTIVATIONS || i.message.author.id !== bot.user.id) return;
+      const activator = i.customId.slice('activation_end:'.length);
+      if (i.user.id !== activator && !staff(i) && !i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({ content: 'Only the person who activated this business or staff can deactivate it.', ephemeral: true });
+      await i.deferUpdate();
+      const original = i.message.embeds[0];
+      if (!original || original.title !== 'Business Activation') return;
+      const name = original.fields.find(field => field.name === 'Business name')?.value || 'Business';
+      const updated = new EmbedBuilder().setTitle('Business Deactivation').setDescription('This business is no longer active.').addFields(
+        { name: 'Business name', value: name },
+        { name: 'Deactivated by', value: '<@' + i.user.id + '>' },
+        { name: 'Deactivated', value: '<t:' + Math.floor(Date.now() / 1000) + ':F>' }
+      );
+      await i.message.edit({ embeds: [updated], components: [row(button('activation_ended', 'Deactivated', ButtonStyle.Secondary).setDisabled(true))], allowedMentions: safe });
+    }
+  } catch (error) {
+    console.error('Activation failed:', error.code || error.message);
+    const content = 'I could not complete that activation. Please check my permissions and try again.';
+    if (i.deferred || i.replied) await i.followUp({ content, ephemeral: true }).catch(() => {});
+    else await i.reply({ content, ephemeral: true }).catch(() => {});
+  }
 });
 
 bot.on(Events.InteractionCreate, async i => {
